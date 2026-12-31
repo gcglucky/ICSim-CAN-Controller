@@ -1,0 +1,141 @@
+<!doctype html><html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data: blob:">
+<title>ICSim · Cycle</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#eef3f5;color:#112b3e;font:16px/1.55 system-ui}main{max-width:1050px;padding:clamp(14px,4vw,48px);margin:auto}
+header,nav,.cards{display:flex;align-items:center;gap:14px;flex-wrap:wrap}header{justify-content:space-between;color:#08685e;font-size:12px;letter-spacing:2px;font-weight:750}
+h1{font-size:clamp(28px,5vw,52px);letter-spacing:-.045em;margin:24px 0 4px;line-height:1.15}p{margin:8px 0 24px;color:#445c6a}
+button,select,label{color:#173850;background:white;border:1px solid #b8cad1;font:inherit;padding:8px 15px;border-radius:9px;cursor:pointer}label{background:#0b6257;color:white}
+section{background:white;border-radius:18px;margin:22px 0;padding:20px;box-shadow:0 4px 20px #0f263309}.cards div{flex:1;min-width:120px;color:#4b6271;font-size:14px}.cards strong{display:block;color:#112b3e;font-size:26px;font-variant-numeric:tabular-nums}
+svg{width:100%;display:block;margin:16px 0}table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid #d6e1e4;text-align:left;padding:7px;overflow-wrap:anywhere}td:last-child,th:last-child{text-align:right}
+#err{color:#a12412}#chart{max-height:390px;overflow:auto}small{color:#466270}input[type=range]{width:100%}button:focus-visible,label:focus-within{outline:3px solid orange}#file{width:1px;opacity:0;position:absolute}canvas{width:100%;height:auto}
+</style>
+<main><header>SEOZOUMON SOME · CYCLE / 1.0<button id="lang">English</button></header>
+<h1>ICSim · Cycle</h1><p id="intro"></p><nav><label><span id="upload"></span><input type="file" id="file"></label><button id="reset"></button><select aria-label="CAN ID" id="ids" hidden></select></nav>
+<div role="alert" id="err"></div><section><small id="source"></small><div class="cards" id="stats"></div><div id="chart"></div><div id="detail"></div></section>
+<small id="foot"></small></main>
+<script>
+'use strict';
+function numbers(csv){
+  const rows=csv.trim().split(/\r?\n/);
+  if(rows.length>100001) throw Error('100 000 rows maximum');
+  if(!/^\s*[-+.\d]/.test(rows[0])) rows.shift();
+  if(!rows.length) throw Error('Données absentes / No data');
+  return rows.map(line=>{
+    const fields=line.split(/[;,]/);
+    if(fields.length>2 || fields.some(x=>!x.trim()||!Number.isFinite(Number(x))||Math.abs(Number(x))>1e12))
+      throw Error('Format attendu / Expected: value or index,value');
+    return Number(fields.at(-1));
+  });
+}
+function summary(values){
+  if(!values.length) throw Error('No samples');
+  let min=Infinity,max=-Infinity,sum=0;
+  for(const x of values){min=Math.min(min,x);max=Math.max(max,x);sum+=x}
+  return {min,max,mean:sum/values.length};
+}
+function intervals(log){
+  const groups=new Map();
+  for(const line of log.trim().split(/\r?\n/)){
+    const m=/^\((\d{1,12}(?:\.\d{1,6})?)\)\s+(\w+)\s+([\da-fA-F]{3,8})#(?:[\da-fA-F]{2}){0,8}$/.exec(line.trim());
+    if(!m) throw Error('Format candump classique requis / Expected classical candump');
+    const id=m[2]+' · '+m[3].toUpperCase();
+    if(!groups.has(id))groups.set(id,[]);
+    const list=groups.get(id), [s,u='']=m[1].split('.');
+    const t=BigInt(s)*1000000n+BigInt(u.padEnd(6,'0'));
+    if(list.length && t<list.at(-1))throw Error('Temps décroissant / Out of order');
+    list.push(t);
+  }
+  const out=new Map();
+  for(const [id,list] of groups){
+    if(list.length>1)out.set(id,list.slice(1).map((t,i)=>Number(t-list[i])/1000));
+  }
+  if(!out.size)throw Error('Deux trames du même ID requises / Need a repeated ID');
+  return out;
+}
+function cycle(){
+  return Array.from({length:400},(_,i)=>60*Math.min(i,400-i));
+}
+function tally(csv){
+ const counts=new Map();
+ for(const row of csv.trim().split(/\r?\n/)){
+  const name=row.trim();
+  if(!name||name.length>60||/[,;@]/.test(name))throw Error('Un statut par ligne / One status per line');
+  counts.set(name,(counts.get(name)||0)+1);
+ }
+ if(counts.size>30)throw Error('30 catégories maximum');
+ return counts;
+}
+function pixels(a,b){
+ if(!a.length||a.length!==b.length||a.length%4) throw Error('Dimensions');
+ let n=0;
+ for(let i=0;i<a.length;i+=4)
+  if(Math.max(...[0,1,2].map(j=>Math.abs(a[i+j]-b[i+j])))>25)n++;
+ return n*400/a.length;
+}
+if(typeof module!=='undefined')module.exports={numbers,summary,intervals,cycle,tally,pixels};
+
+</script>
+<script>
+const mode='cycle',demo=null,desc=["S\u00e9rie num\u00e9rique simul\u00e9e de 400 points, en unit\u00e9s brutes. Import possible en CSV index,valeur. Aucune connexion au bus.", "Two phases of 200 simulated points each, in raw units. The peak starts the second phase. Accepts index,value CSV. No bus connection or execution of scenario.py."];
+const $=id=>document.getElementById(id), txt=(fr,en)=>english?en:fr;
+let english=false,source='',series=[],groups=null,labels=[],pair=[],revision=0;
+function el(tag,text){const e=document.createElement(tag);e.textContent=text;return e}
+function fmt(x){return x.toLocaleString(english?'en':'fr',{maximumFractionDigits:3})}
+function card(label,num){const e=el('div',label);e.append(el('strong',num));$('stats').append(e)}
+function table(names,values){
+ const t=el('table','');const head=t.insertRow();head.append(el('th',mode==='radar'?txt('Statut','Status'):'#'),el('th',txt('Valeur','Value')));
+ values.forEach((x,i)=>{const tr=t.insertRow();tr.append(el('td',names[i]??(i+1)),el('td',fmt(x)))});
+ return t;
+}
+function render(){
+ document.documentElement.lang=english?'en':'fr';$('lang').textContent=txt('English','Français');
+ $('intro').textContent=desc[+english];$('foot').textContent=txt('Traitement local • Aucun envoi réseau • 5 Mo maximum','Local processing • No network uploads • 5 MB maximum');
+ $('upload').textContent=mode==='compare'?txt('Comparer 2 PNG','Compare 2 PNGs'):txt('Ouvrir un fichier','Open file');
+ $('reset').textContent=txt('Exemple','Example');$('source').textContent=source||txt('Exemple intégré','Built-in sample');
+ for(const id of ['chart','stats','detail'])$(id).replaceChildren();
+ if(mode==='compare'){if(pair.length===2)compare();return}
+ if(!series.length)return;
+ const s=summary(series);
+ if(mode==='radar'){
+ card(txt('Total','Total'),series.reduce((a,b)=>a+b,0));card(txt('Statuts','Statuses'),labels.length);
+ const t=table(labels,series);for(let i=0;i<series.length;i++){const bar=el('meter','');bar.max=s.max;bar.value=series[i];bar.style.width='60%';t.rows[i+1].cells[1].prepend(bar,' ')}
+ $('chart').append(t);return}
+ card('N',series.length);card('Min',fmt(s.min));card(txt('Moyenne','Mean'),fmt(s.mean));card('Max',fmt(s.max));
+ const svg=(tag,attrs)=>{const e=document.createElementNS('http://www.w3.org/2000/svg',tag);for(let k in attrs)e.setAttribute(k,attrs[k]);return e};
+ const plot=svg('svg',{viewBox:'0 0 900 250',role:'img','aria-label':$('intro').textContent});
+ const xx=i=>10+880*i/Math.max(1,series.length-1), yy=x=>s.max===s.min?125:230-210*(x-s.min)/(s.max-s.min);
+ for(let y=20;y<=230;y+=42)plot.append(svg('path',{d:'M10 '+y+'H890',stroke:'#dbe7ed'}));
+ plot.append(svg('polyline',{points:series.map((x,i)=>xx(i)+','+yy(x)).join(' '),fill:'none',stroke:'#087b71','stroke-width':series.length>700?1.2:3}));
+ const marker=svg('circle',{r:6,fill:'#d86a1d'});plot.append(marker);$('chart').append(plot);
+ const slider=el('input',''),out=el('output','');slider.type='range';slider.min=0;slider.max=series.length-1;slider.value=0;slider.setAttribute('aria-label',txt('Échantillon','Sample'));
+ slider.oninput=()=>{const i=+slider.value;marker.setAttribute('cx',xx(i));marker.setAttribute('cy',yy(series[i]));out.textContent='#'+(i+1)+' / '+series.length+'   ·   '+fmt(series[i])+' '+({can:'ms',distance:'cm',cycle:txt('unités','units')})[mode]};slider.oninput();$('detail').append(out,slider);
+}
+function compare(){
+ const [a,b]=pair;const canvas=el('canvas','');canvas.width=a.width;canvas.height=a.height;const ctx=canvas.getContext('2d',{willReadFrequently:true});
+ const read=img=>{ctx.drawImage(img,0,0);return ctx.getImageData(0,0,a.width,a.height).data};
+ const delta=pixels(read(a),read(b));card(txt('Pixels modifiés','Changed pixels'),fmt(delta)+' %');card('RGB', '> 25 / 255');
+ const range=el('input','');range.type='range';range.value=50;range.setAttribute('aria-label','A / B');
+ range.oninput=()=>{const x=a.width*range.value/100;ctx.drawImage(a,0,0);ctx.save();ctx.beginPath();ctx.rect(x,0,a.width-x,a.height);ctx.clip();ctx.drawImage(b,0,0);ctx.restore();ctx.fillStyle='#f39041';ctx.fillRect(x,0,3,a.height)};range.oninput();$('chart').append(canvas);$('detail').append('A ↔ B',range)
+}
+async function load(files){
+ const token=++revision;
+ try{
+ $('err').textContent='';if(files?.some(f=>f.size>5000000))throw Error('5 MB max');
+ if(mode==='compare'){
+ if(files&&files.length!==2)throw Error('2 PNG');
+ const images=await Promise.all((files||demo).map(async f=>{const im=new Image();const path=files?URL.createObjectURL(f):f;try{im.src=path;await im.decode();return im}finally{if(files)URL.revokeObjectURL(path)}}));
+ if(images[0].width!==images[1].width||images[0].height!==images[1].height||images[0].width*images[0].height>8000000)throw Error('Dimensions');if(token!==revision)return;pair=images;
+ }else{
+ const data=files?await files[0].text():demo;if(token!==revision)return;
+ if(mode==='can'){groups=intervals(data);$('ids').hidden=false;$('ids').replaceChildren(...[...groups.keys()].map(key=>new Option(key,key)));series=groups.get($('ids').value)}
+ else if(mode==='radar'){const counts=tally(data);labels=[...counts.keys()];series=[...counts.values()]}
+ else series=files?numbers(data):mode==='cycle'?cycle():demo;
+ }
+ source=files?files.map(f=>f.name).join(' / '):'';render();
+ }catch(e){if(token===revision)$('err').textContent=txt('Lecture impossible, vue précédente conservée. ','Cannot read, previous view retained. ')+e.message}
+}
+$('file').multiple=mode==='compare';$('file').accept=mode==='compare'?'.png':'.csv,.txt,.log';
+$('file').onchange=e=>{if(e.target.files.length)load([...e.target.files]);e.target.value=''};
+$('ids').onchange=()=>{series=groups.get($('ids').value);render()};$('lang').onclick=()=>{english=!english;render()};$('reset').onclick=()=>load(null);load(null);
+</script></html>

@@ -1,3 +1,23 @@
+# ICSim · Cycle
+
+**Visualisation hors ligne / Offline viewer · v1.0.0**
+
+### Français
+
+Téléchargez [dashboard.html](dashboard.html) depuis GitHub avec **Download raw file**, puis ouvrez ce fichier dans votre navigateur. Cliquez sur **Exemple** pour réinitialiser la vue. Série numérique simulée de 400 points, en unités brutes. Import possible en CSV index,valeur. Aucune connexion au bus. Aucune donnée ne quitte le navigateur. Limite de 5 Mo par fichier, décimales avec point. Aucun fichier importé n’est enregistré.
+
+### English
+
+Download [dashboard.html](dashboard.html) as a raw file, open it locally and select **English**. Two phases of 200 simulated points each, in raw units. The peak starts the second phase. Accepts index,value CSV. No bus connection or execution of scenario.py. Select **Example** to reset. Files stay in memory on your device. Limit 5 MB per file. Use a decimal point.
+
+### Tests et contributions / Tests and contributions
+
+Node.js 22+ · `node --test test.cjs`. La version stable concerne la visualisation locale. Les essais matériels, la base distante et les dépendances externes ne sont pas certifiés. The stable release covers the local viewer only. For bug reports, include the browser version, expected result and a minimal synthetic example. Never attach credentials or private logs.
+
+[MIT](LICENSE) · [Périmètre des droits / Rights and exclusions](RIGHTS.md)
+
+---
+
 # ICSim · chronologie d’un tableau de bord virtuel
 
 Le scénario Python associe la position d’une aiguille à un indicateur de direction. L’objectif de cette démonstration est de vérifier la cohérence des phases du scénario sans interface CAN ni véhicule.
