@@ -1,44 +1,46 @@
-#  Automotive CAN Bus Controller (Python & SocketCAN)
+# ICSim · chronologie d’un tableau de bord virtuel
 
-![Badge Python](https://img.shields.io/badge/Language-Python_3-blue.svg)
-![Badge Security](https://img.shields.io/badge/Focus-Automotive%20Cybersecurity-red.svg)
-![Badge Platform](https://img.shields.io/badge/Platform-Linux%20%2F%20SocketCAN-lightgrey.svg)
+Le scénario Python associe la position d’une aiguille à un indicateur de direction. L’objectif de cette démonstration est de vérifier la cohérence des phases du scénario sans interface CAN ni véhicule.
 
-##  Aperçu du Projet
-Ce projet est une démonstration de manipulation d'un réseau de bord automobile (Car Hacking) par l'injection automatisée de paquets sur un bus CAN virtuel. 
+## Architecture de la simulation
 
-Contrairement à de simples attaques de type "Replay" manuelles, j'ai développé un outil personnalisé en Python interagissant directement avec l'interface `vcan0` via SocketCAN pour prendre le contrôle programmé du tableau de bord.
-
-##  Fonctionnalités du Script (`scenario.py`)
-Le script exécute un scénario d'attaque/contrôle automatisé gérant le **multitâche** (multithreading/gestion asynchrone des trames) :
-*  **Injection de vitesse progressive :** Manipulation de l'aiguille du compteur de vitesse de manière fluide.
-*  **Synchronisation des clignotants :** Activation contrôlée des indicateurs visuels.
-*  **Maintien d'état (Keep-alive) :** L'aiguille de vitesse reste stable pendant que les clignotants sont actifs, imitant un comportement réseau réaliste face au bruit de fond du CAN.
-
-##  Stack Technique
-* **Langage :** Python 3 (SocketCAN)
-* **Système :** Linux (Kali)
-* **Outils d'analyse :** `can-utils`
-* **Simulation :** ICSim (Instrument Cluster Simulator)
-
-##  Comment reproduire la simulation
-
-### 1. Préparer l'interface virtuelle CAN
-```bash
-sudo modprobe vcan
-sudo ip link add dev vcan0 type vcan
-sudo ip link set up vcan0
+```mermaid
+flowchart LR
+    A[Horloge du scénario] --> B{Phase}
+    B -->|Montée| C[Aiguille croissante et gauche]
+    B -->|Descente| D[Aiguille décroissante et droite]
+    C --> E[Interface virtuelle SocketCAN]
+    D --> E
+    E --> F[Affichage ICSim]
 ```
-### 2. Lancer le simulateur ICSim
-*(j ai mis dans deux terminaux séparés)*
-```bash
-./icsim vcan0
-./controls vcan0
-```
-### 3. Exécuter le script de contrôle Python
-```
-python3 scenario.py
-```
-##  Obstacles surmontés
-* **Gestion du bruit réseau :** Le simulateur générant un trafic de fond constant, le principal défi a été de maintenir l'injection des trames de contrôle (vitesse, clignotants) sans être écrasé par le bruit, résolu en ajustant la fréquence d'envoi des paquets via Python.
 
+Dans [scenario.py](scenario.py), une seule boucle principale exécute les deux phases l’une après l’autre. Les deux indications sont coordonnées à chaque étape. Le programme ne crée pas de threads.
+
+## Résultats du calcul hors ligne
+
+Les bornes des deux boucles de la révision b3bd35e donnent **400 étapes par cycle**. Les valeurs sont des unités internes, sans conversion supposée en km/h.
+
+| Phase | Indicateur | Première valeur | Dernière valeur | Étapes |
+| --- | --- | ---: | ---: | ---: |
+| Montée | Gauche | 0 | 11 940 | 200 |
+| Descente | Droite | 12 000 | 60 | 200 |
+
+Le maximum appartient au début de la descente. Le zéro revient au cycle suivant. Les pauses demandées totalisent 4 s par cycle. Ce calcul ne mesure ni la durée réelle d’exécution ni la latence du tableau de bord.
+
+## Démonstration Python sans bus
+
+Ce calcul autonome reproduit uniquement la série numérique. Il n’importe pas le contrôleur et ne transmet aucune donnée.
+
+```python
+montee = list(range(0, 12000, 60))
+descente = list(range(12000, 0, -60))
+cycle = montee + descente
+assert len(montee) == len(descente) == 200
+assert cycle[199:202] == [11940, 12000, 11940]
+print(len(cycle), cycle[0], max(cycle), cycle[-1])
+# 400 0 12000 60
+```
+
+## Ce qui reste à mesurer
+
+Pour valider l’affichage, il faudrait comparer les instants de transition prévus aux images horodatées du simulateur. Aucun relevé de latence ni essai sur véhicule réel n’est revendiqué.
